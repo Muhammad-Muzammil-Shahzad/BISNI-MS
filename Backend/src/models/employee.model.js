@@ -1,83 +1,91 @@
+/**
+ * employee.model.js - Employee & Commission Configuration Model
+ * Stores employee profiles with category, contact details, and product commission configurations.
+ */
+
 const mongoose = require('mongoose');
 
-// Employee Schema - Stores employee details with product-specific commissions
+const categoryPriceSchema = new mongoose.Schema({
+    productCategory: {
+        type: String,
+        required: [true, 'Product category is required'],
+        trim: true
+    },
+    productSalePrice: {
+        type: Number,
+        required: [true, 'Sale price is required'],
+        min: [0, 'Sale price cannot be negative']
+    }
+}, { _id: false });
+
+const deliveryChargeTierSchema = new mongoose.Schema({
+    minQuantity: {
+        type: Number,
+        required: [true, 'Minimum quantity is required'],
+        min: [1, 'Minimum quantity must be at least 1']
+    },
+    maxQuantity: {
+        type: Number,
+        required: [true, 'Maximum quantity is required'],
+        min: [1, 'Maximum quantity must be at least 1']
+    },
+    charges: {
+        type: Number,
+        required: [true, 'Delivery charges amount is required'],
+        min: [0, 'Charges cannot be negative']
+    }
+}, { _id: false });
+
+const employeeCommissionSchema = new mongoose.Schema({
+    productId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Stock',
+        required: [true, 'Stock product ID reference is required']
+    },
+    productName: {
+        type: String,
+        required: [true, 'Product name is required'],
+        trim: true
+    },
+    commissionAmount: {
+        type: Number,
+        required: [true, 'Commission amount is required'],
+        min: [0, 'Commission cannot be negative']
+    },
+    categoryPrices: [categoryPriceSchema],
+    deliveryMethod: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    deliveryCharges: [deliveryChargeTierSchema]
+}, { _id: false });
+
 const employeeSchema = new mongoose.Schema({
     employeeCategory: {
         type: String,
-        required: true,
-        trim: true
+        required: [true, 'Employee category is required'],
+        trim: true,
+        index: true
     },
     employeeName: {
         type: String,
-        required: true,
-        trim: true
+        required: [true, 'Employee name is required'],
+        trim: true,
+        index: true
     },
     employeeAddress: {
         type: String,
-        required: true,
+        required: [true, 'Employee address is required'],
         trim: true
     },
     employeeMobileNumber: {
         type: String,
-        required: true,
-        trim: true
+        required: [true, 'Employee mobile number is required'],
+        trim: true,
+        index: true
     },
-    employeeCommission: [{
-        productId: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'Stock',
-            required: true
-        },
-        productName: {
-            type: String,
-            required: true
-        },
-        commissionAmount: {
-            type: Number,
-            required: true,
-            min: 0
-        },
-        // ✅ UPDATED: Replaced single productSalePrice with per-category price array.
-        // Example: Bag → [{ productCategory: 'Large', productSalePrice: 2500 },
-        //                 { productCategory: 'Small', productSalePrice: 2000 }]
-        categoryPrices: [{
-            productCategory: {
-                type: String,
-                required: true,
-                trim: true
-            },
-            productSalePrice: {
-                type: Number,
-                required: true,
-                min: 0
-            }
-        }],
-        // ✅ NEW: Default delivery method for this product
-        deliveryMethod: {
-            type: String,
-            required: false,
-            trim: true,
-            default: ''
-        },
-        // ✅ NEW: Custom delivery charges based on quantity tiers
-        deliveryCharges: [{
-            minQuantity: {
-                type: Number,
-                required: true,
-                min: 1
-            },
-            maxQuantity: {
-                type: Number,
-                required: true,
-                min: 1
-            },
-            charges: {
-                type: Number,
-                required: true,
-                min: 0
-            }
-        }]
-    }]
+    employeeCommission: [employeeCommissionSchema]
 }, { timestamps: true });
 
 const Employee = mongoose.model('Employee', employeeSchema);
