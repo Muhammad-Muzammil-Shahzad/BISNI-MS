@@ -1,18 +1,29 @@
+/**
+ * employee.read.controller.js - Employee Retrieval & Sales Summarization Controller
+ * Retrieves employees with their linked sales performance metrics across sessions or date windows.
+ */
+
 const Employee = require('../models/employee.model');
 const Invoice = require('../models/invoice.model');
 
-// Read employee details with sales statistics
+/**
+ * Reads all employees, calculating total sales count, total revenue, and total items sold
+ * for each employee within an optional date, month, or session scope.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const readEmployees = async (req, res) => {
     try {
         const { date, sessionId, month, startDate, endDate } = req.query;
         let dateFilter = {};
         
-        // Build date filter based on query parameters
+        // Build date filter
         if (date) {
             const queryDate = new Date(date);
             dateFilter.createdAt = {
                 $gte: new Date(queryDate.setHours(0, 0, 0, 0)),
-                $lt: new Date(queryDate.setHours(23, 59, 59, 999))
+                $lte: new Date(queryDate.setHours(23, 59, 59, 999))
             };
         } else if (month) {
             const [year, monthNum] = month.split('-');
@@ -22,8 +33,16 @@ const readEmployees = async (req, res) => {
             };
         } else if (startDate && endDate) {
             dateFilter.createdAt = {
-                $gte: new Date(startDate),
-                $lt: new Date(endDate)
+                $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0)),
+                $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+            };
+        } else if (startDate) {
+            dateFilter.createdAt = {
+                $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0))
+            };
+        } else if (endDate) {
+            dateFilter.createdAt = {
+                $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
             };
         }
         
@@ -33,7 +52,7 @@ const readEmployees = async (req, res) => {
         
         const employees = await Employee.find().lean();
         
-        // Get sales data for each employee
+        // Fetch sales metrics for each employee
         const employeesWithSales = await Promise.all(employees.map(async (employee) => {
             const salesQuery = {
                 employeeName: employee.employeeName,
@@ -44,9 +63,9 @@ const readEmployees = async (req, res) => {
             
             const salesData = {
                 totalSales: salesInvoices.length,
-                totalRevenue: salesInvoices.reduce((sum, inv) => sum + inv.grandTotalAmount, 0),
+                totalRevenue: salesInvoices.reduce((sum, inv) => sum + (inv.grandTotalAmount || 0), 0),
                 totalItemsSold: salesInvoices.reduce((sum, inv) => 
-                    sum + inv.products.reduce((pSum, p) => pSum + p.productQuantity, 0), 0),
+                    sum + (inv.products || []).reduce((pSum, p) => pSum + (p.productQuantity || 0), 0), 0),
                 invoices: salesInvoices
             };
             
