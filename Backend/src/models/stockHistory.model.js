@@ -1,50 +1,52 @@
+/**
+ * stockHistory.model.js - Stock Audit Trail Model
+ * Maintains an immutable log of inventory adjustments, creations, deletions,
+ * invoice sales deductions, and returns.
+ */
+
 const mongoose = require('mongoose');
 
-// Stock History Schema - Tracks all stock operations (Create, Update, Delete)
 const stockHistorySchema = new mongoose.Schema({
     actionType: {
         type: String,
         required: true,
-        enum: ['CREATE', 'UPDATE', 'DELETE'],
+        enum: ['CREATE', 'UPDATE', 'DELETE', 'SALE', 'RESTORE'],
         index: true
     },
-    // Stock item details at time of action
     productName: {
         type: String,
         required: true,
-        trim: true
+        trim: true,
+        index: true
     },
     productCategory: {
         type: String,
         required: true,
-        trim: true
+        trim: true,
+        index: true
     },
     productColor: {
         type: String,
         required: true,
-        trim: true
+        trim: true,
+        index: true
     },
     productPurchasePrice: {
         type: Number,
-        required: true,
-        min: 0
+        required: true
     },
     productQuantity: {
         type: Number,
-        required: true,
-        min: 0
+        required: true
     },
     productStatus: {
         type: String,
-        default: 'In Stock'
+        required: true
     },
-    // Reference to original stock item
     stockId: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Stock',
-        required: false // Not required for deleted items
+        ref: 'Stock'
     },
-    // For UPDATE actions - store previous values
     previousValues: {
         productName: String,
         productCategory: String,
@@ -53,27 +55,11 @@ const stockHistorySchema = new mongoose.Schema({
         productQuantity: Number,
         productStatus: String
     },
-    // Changes summary for quick reference
     changesSummary: {
         type: String,
-        trim: true
-    },
-    // Additional metadata
-    performedBy: {
-        type: String,
-        default: 'System',
-        trim: true
-    },
-    remarks: {
-        type: String,
-        trim: true
+        default: ''
     }
 }, { timestamps: true });
-
-// Index for efficient date-based queries
-stockHistorySchema.index({ createdAt: -1 });
-stockHistorySchema.index({ actionType: 1, createdAt: -1 });
-stockHistorySchema.index({ productName: 1, createdAt: -1 });
 
 const StockHistory = mongoose.model('StockHistory', stockHistorySchema);
 module.exports = StockHistory;
