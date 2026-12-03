@@ -1,6 +1,18 @@
+/**
+ * invoice.read.controller.js - Invoices Retrieval Controller
+ * Fetches sales invoices with comprehensive dynamic filters:
+ * customer, employee, session, invoice ID, delivery method, and date ranges.
+ */
+
 const Invoice = require('../models/invoice.model');
 
-// Read invoices with multiple filter options
+/**
+ * Retrieves invoices matching provided query filter criteria.
+ * Supports date, startDate, endDate, sessionId, customerName, customerMobileNumber, etc.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const readInvoices = async (req, res) => {
     try {
         const {
@@ -12,30 +24,46 @@ const readInvoices = async (req, res) => {
             startDate,
             endDate,
             employeeName,
-            deliveredThrough
+            deliveredThrough,
+            sessionId
         } = req.query;
         
         let filter = {};
         
-        // Build dynamic filter based on query parameters
+        // Exact and regex matches
         if (employeeCategory) filter.employeeCategory = employeeCategory;
-        if (customerName) filter.customerName = new RegExp(customerName, 'i');
-        if (customerMobileNumber) filter.customerMobileNumber1 = customerMobileNumber;
-        if (invoiceId) filter.invoiceId = invoiceId;
+        if (customerName) filter.customerName = new RegExp(customerName.trim(), 'i');
+        if (customerMobileNumber) {
+            const mobileRegex = new RegExp(customerMobileNumber.trim(), 'i');
+            filter.$or = [
+                { customerMobileNumber1: mobileRegex },
+                { customerMobileNumber2: mobileRegex }
+            ];
+        }
+        if (invoiceId) filter.invoiceId = new RegExp(invoiceId.trim(), 'i');
         if (employeeName) filter.employeeName = employeeName;
         if (deliveredThrough) filter.deliveredThrough = deliveredThrough;
+        if (sessionId) filter.sessionId = sessionId;
         
-        // Date filters
+        // Accurate date filters (handling full-day boundaries)
         if (date) {
             const queryDate = new Date(date);
             filter.createdAt = {
                 $gte: new Date(queryDate.setHours(0, 0, 0, 0)),
-                $lt: new Date(queryDate.setHours(23, 59, 59, 999))
+                $lte: new Date(queryDate.setHours(23, 59, 59, 999))
             };
         } else if (startDate && endDate) {
             filter.createdAt = {
-                $gte: new Date(startDate),
-                $lt: new Date(endDate)
+                $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0)),
+                $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+            };
+        } else if (startDate) {
+            filter.createdAt = {
+                $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0))
+            };
+        } else if (endDate) {
+            filter.createdAt = {
+                $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
             };
         }
         
