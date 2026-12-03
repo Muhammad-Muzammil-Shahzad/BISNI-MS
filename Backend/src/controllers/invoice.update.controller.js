@@ -1,10 +1,21 @@
+/**
+ * invoice.update.controller.js - Invoice Update Controller
+ * Allows updating invoice details including customer contact information,
+ * delivery details, notes, and product line items.
+ */
+
 const Invoice = require('../models/invoice.model');
 
-// Update invoice details
+/**
+ * Updates an existing invoice identified by invoiceId, customerName, or customerMobileNumber.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const updateInvoice = async (req, res) => {
     try {
         const { invoiceId, customerName, customerMobileNumber } = req.query;
-        const updateData = req.body;
+        const updateData = { ...req.body };
         
         let filter = {};
         if (invoiceId) filter.invoiceId = invoiceId;
@@ -13,13 +24,16 @@ const updateInvoice = async (req, res) => {
         
         if (Object.keys(filter).length === 0) {
             return res.status(400).json({
-                message: 'Please provide invoice ID, customer name, or customer mobile number'
+                message: 'Please provide an invoice ID, customer name, or customer mobile number to locate the invoice'
             });
         }
         
-        // Handle deliveredThrough: update only if provided (optional field)
+        // Handle optional deliveredThrough and note
         if (updateData.deliveredThrough !== undefined) {
             updateData.deliveredThrough = updateData.deliveredThrough || '';
+        }
+        if (updateData.note !== undefined) {
+            updateData.note = updateData.note || '';
         }
         
         const invoice = await Invoice.findOneAndUpdate(
@@ -30,7 +44,7 @@ const updateInvoice = async (req, res) => {
         
         if (!invoice) {
             return res.status(404).json({
-                message: 'Invoice not found'
+                message: 'Invoice not found matching the criteria'
             });
         }
         
