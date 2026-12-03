@@ -1,6 +1,18 @@
+/**
+ * stockHistory.read.controller.js - Stock Audit History Reader Controller
+ * Provides query endpoints with pagination, filters, filter option lookups,
+ * and controlled history cleanup.
+ */
+
 const StockHistory = require('../models/stockHistory.model');
 
-// Read stock history with comprehensive filters
+/**
+ * Reads stock audit trail with pagination and dynamic filtering.
+ * Filters include: actionType, productName, productCategory, productColor, date, startDate, endDate.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const readStockHistory = async (req, res) => {
     try {
         const {
@@ -18,7 +30,7 @@ const readStockHistory = async (req, res) => {
         let filter = {};
 
         // Action type filter
-        if (actionType && ['CREATE', 'UPDATE', 'DELETE'].includes(actionType.toUpperCase())) {
+        if (actionType && ['CREATE', 'UPDATE', 'DELETE', 'SALE', 'RESTORE'].includes(actionType.toUpperCase())) {
             filter.actionType = actionType.toUpperCase();
         }
 
@@ -38,15 +50,15 @@ const readStockHistory = async (req, res) => {
             const queryDate = new Date(date);
             filter.createdAt = {
                 $gte: new Date(queryDate.setHours(0, 0, 0, 0)),
-                $lt: new Date(queryDate.setHours(23, 59, 59, 999))
+                $lte: new Date(queryDate.setHours(23, 59, 59, 999))
             };
         } else if (startDate && endDate) {
             filter.createdAt = {
-                $gte: new Date(startDate),
+                $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0)),
                 $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
             };
         } else if (startDate) {
-            filter.createdAt = { $gte: new Date(startDate) };
+            filter.createdAt = { $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0)) };
         } else if (endDate) {
             filter.createdAt = { $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999)) };
         }
@@ -59,12 +71,14 @@ const readStockHistory = async (req, res) => {
             .skip(skip)
             .limit(parseInt(limit));
 
-        // Get statistics
+        // Aggregate statistics for the current filter
         const stats = {
             total: totalRecords,
             creates: await StockHistory.countDocuments({ ...filter, actionType: 'CREATE' }),
             updates: await StockHistory.countDocuments({ ...filter, actionType: 'UPDATE' }),
-            deletes: await StockHistory.countDocuments({ ...filter, actionType: 'DELETE' })
+            deletes: await StockHistory.countDocuments({ ...filter, actionType: 'DELETE' }),
+            sales: await StockHistory.countDocuments({ ...filter, actionType: 'SALE' }),
+            restores: await StockHistory.countDocuments({ ...filter, actionType: 'RESTORE' })
         };
 
         res.status(200).json({
@@ -87,7 +101,12 @@ const readStockHistory = async (req, res) => {
     }
 };
 
-// Read single history entry
+/**
+ * Retrieves a single history record by its ID.
+ * 
+ * @param {import('express').Request} req - Express request with ID param
+ * @param {import('express').Response} res - Express response with record
+ */
 const readStockHistoryById = async (req, res) => {
     try {
         const { id } = req.params;
@@ -111,7 +130,13 @@ const readStockHistoryById = async (req, res) => {
     }
 };
 
-// Get unique filter options
+/**
+ * Returns distinct filter options (product names, categories, colors, action types)
+ * to populate dropdowns in the frontend.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response with filter arrays
+ */
 const getHistoryFilterOptions = async (req, res) => {
     try {
         const productNames = await StockHistory.distinct('productName');
@@ -124,7 +149,7 @@ const getHistoryFilterOptions = async (req, res) => {
                 productNames: productNames.sort(),
                 productCategories: productCategories.sort(),
                 productColors: productColors.sort(),
-                actionTypes: ['CREATE', 'UPDATE', 'DELETE']
+                actionTypes: ['CREATE', 'UPDATE', 'DELETE', 'SALE', 'RESTORE']
             }
         });
     } catch (error) {
@@ -135,7 +160,13 @@ const getHistoryFilterOptions = async (req, res) => {
     }
 };
 
-// Delete old history (cleanup)
+/**
+ * Deletes historical records prior to a specified date or by action type.
+ * Requires at least one filter for safety.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response with deletion count
+ */
 const deleteStockHistory = async (req, res) => {
     try {
         const { beforeDate, actionType } = req.query;
@@ -146,13 +177,13 @@ const deleteStockHistory = async (req, res) => {
             filter.createdAt = { $lt: new Date(beforeDate) };
         }
 
-        if (actionType && ['CREATE', 'UPDATE', 'DELETE'].includes(actionType.toUpperCase())) {
+        if (actionType && ['CREATE', 'UPDATE', 'DELETE', 'SALE', 'RESTORE'].includes(actionType.toUpperCase())) {
             filter.actionType = actionType.toUpperCase();
         }
 
         if (Object.keys(filter).length === 0) {
             return res.status(400).json({
-                message: 'Please provide at least one filter (beforeDate or actionType)'
+                message: 'Please provide at least one filter criteria (beforeDate or actionType) to purge history'
             });
         }
 
