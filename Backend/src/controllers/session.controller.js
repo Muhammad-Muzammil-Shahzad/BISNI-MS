@@ -1,14 +1,24 @@
-const Session = require('../models/session.model');
-const StockHistory = require('../models/stockHistory.model'); // NEW IMPORT
+/**
+ * session.controller.js - Sales Session Controller
+ * Manages selling sessions: starting, ending, querying active sessions,
+ * retrieving session history, calculating duration, and aggregating sales analytics.
+ */
 
-// Start a new session
+const Session = require('../models/session.model');
+
+/**
+ * Starts a new active selling session.
+ * Rejects if another session is currently active.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const startSession = async (req, res) => {
     try {
-        // Check for existing active session
         const activeSession = await Session.findOne({ sessionStatus: 'Active' });
         if (activeSession) {
             return res.status(400).json({
-                message: 'A session is already active',
+                message: 'A session is already active. Please end the current session before starting a new one.',
                 data: {
                     sessionId: activeSession._id,
                     sessionIdentifier: activeSession.sessionIdentifier,
@@ -26,18 +36,7 @@ const startSession = async (req, res) => {
         
         res.status(201).json({
             message: 'Session started successfully',
-            data: {
-                _id: session._id,
-                sessionIdentifier: session.sessionIdentifier,
-                sessionStartDateTime: session.sessionStartDateTime,
-                sessionStatus: session.sessionStatus,
-                totalSales: session.totalSales,
-                totalItemsSold: session.totalItemsSold,
-                totalCommission: session.totalCommission,
-                salesDetails: session.salesDetails,
-                createdAt: session.createdAt,
-                updatedAt: session.updatedAt
-            }
+            data: session
         });
     } catch (error) {
         res.status(500).json({
@@ -47,26 +46,28 @@ const startSession = async (req, res) => {
     }
 };
 
-// End current session
+/**
+ * Ends the currently active selling session.
+ * Computes end time, duration, and sets status to 'Completed'.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const endSession = async (req, res) => {
     try {
         const activeSession = await Session.findOne({ sessionStatus: 'Active' });
         
         if (!activeSession) {
             return res.status(400).json({
-                message: 'No active session found'
+                message: 'No active session found to end'
             });
         }
 
-        const deleteResult = await StockHistory.deleteMany({});
-        console.log(`Stock history cleared: ${deleteResult.deletedCount} records deleted`);
-        
         activeSession.sessionEndDateTime = new Date();
         activeSession.sessionStatus = 'Completed';
         
         await activeSession.save();
         
-        // Calculate session duration
         const duration = activeSession.sessionEndDateTime - activeSession.sessionStartDateTime;
         const days = Math.floor(duration / (1000 * 60 * 60 * 24));
         const hours = Math.floor((duration % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -92,7 +93,12 @@ const endSession = async (req, res) => {
     }
 };
 
-// Read active session (for middleware and general use)
+/**
+ * Retrieves the currently active session.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const getActiveSession = async (req, res) => {
     try {
         const activeSession = await Session.findOne({ sessionStatus: 'Active' });
@@ -115,7 +121,12 @@ const getActiveSession = async (req, res) => {
     }
 };
 
-// Read all sessions with optional filters
+/**
+ * Reads all sessions with pagination, status filter, and date range filters.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const readAllSessions = async (req, res) => {
     try {
         const { status, startDate, endDate, page = 1, limit = 10 } = req.query;
@@ -129,21 +140,21 @@ const readAllSessions = async (req, res) => {
         if (startDate || endDate) {
             filter.sessionStartDateTime = {};
             if (startDate) {
-                filter.sessionStartDateTime.$gte = new Date(startDate);
+                filter.sessionStartDateTime.$gte = new Date(new Date(startDate).setHours(0, 0, 0, 0));
             }
             if (endDate) {
-                filter.sessionStartDateTime.$lte = new Date(endDate);
+                filter.sessionStartDateTime.$lte = new Date(new Date(endDate).setHours(23, 59, 59, 999));
             }
         }
         
         const skip = (parseInt(page) - 1) * parseInt(limit);
         const totalSessions = await Session.countDocuments(filter);
         
+        // Select sessions including salesDetails to compute uniqueEmployees
         const sessions = await Session.find(filter)
             .sort({ sessionStartDateTime: -1 })
             .skip(skip)
-            .limit(parseInt(limit))
-            .select('-salesDetails');
+            .limit(parseInt(limit));
         
         const sessionsWithSummary = sessions.map(session => {
             const sessionObj = session.toObject();
@@ -157,7 +168,7 @@ const readAllSessions = async (req, res) => {
                 };
             }
             
-            sessionObj.uniqueEmployees = session.salesDetails ? 
+            sessionObj.uniqueEmployees = session.salesDetails && session.salesDetails.length > 0 ? 
                 [...new Set(session.salesDetails.map(sale => sale.employeeName))].length : 0;
             
             return sessionObj;
@@ -181,12 +192,18 @@ const readAllSessions = async (req, res) => {
     }
 };
 
-// Read specific session with complete details
+/**
+ * Reads detailed analytics for a single session (by ID) including category breakdown
+ * and product sales summary.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const readSessionDetails = async (req, res) => {
     try {
         const { sessionId } = req.params;
         
-        if (!sessionId.match(/^[0-9a-fA-F]{24}$/)) {
+        if (!sessionId || !sessionId.match(/^[0-9a-fA-F]{24}$/)) {
             return res.status(400).json({
                 message: 'Invalid session ID format'
             });
@@ -225,7 +242,7 @@ const readSessionDetails = async (req, res) => {
         }
         
         const salesByCategory = {};
-        session.salesDetails.forEach(sale => {
+        (session.salesDetails || []).forEach(sale => {
             if (!salesByCategory[sale.employeeCategory]) {
                 salesByCategory[sale.employeeCategory] = {
                     category: sale.employeeCategory,
@@ -244,8 +261,8 @@ const readSessionDetails = async (req, res) => {
         });
         
         const productSalesSummary = {};
-        session.salesDetails.forEach(sale => {
-            sale.productsSold.forEach(product => {
+        (session.salesDetails || []).forEach(sale => {
+            (sale.productsSold || []).forEach(product => {
                 const key = `${product.productName}|${product.productCategory}|${product.productColor}`;
                 if (!productSalesSummary[key]) {
                     productSalesSummary[key] = {
@@ -297,12 +314,6 @@ const readSessionDetails = async (req, res) => {
             }
         });
     } catch (error) {
-        if (error.name === 'CastError') {
-            return res.status(400).json({
-                message: 'Invalid session ID format'
-            });
-        }
-        
         res.status(500).json({
             message: 'Error reading session details',
             error: error.message
@@ -310,7 +321,12 @@ const readSessionDetails = async (req, res) => {
     }
 };
 
-// Read session details (active or specific) - Original function maintained
+/**
+ * Reads a session (either by ID or active session if no ID specified).
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const readSession = async (req, res) => {
     try {
         const { sessionId } = req.params;
@@ -354,12 +370,6 @@ const readSession = async (req, res) => {
             }
         });
     } catch (error) {
-        if (error.name === 'CastError') {
-            return res.status(400).json({
-                message: 'Invalid session ID format'
-            });
-        }
-        
         res.status(500).json({
             message: 'Error reading session',
             error: error.message
@@ -367,7 +377,12 @@ const readSession = async (req, res) => {
     }
 };
 
-// Delete a session
+/**
+ * Deletes a session by ID.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const deleteSession = async (req, res) => {
     try {
         const { sessionId } = req.params;
@@ -385,12 +400,6 @@ const deleteSession = async (req, res) => {
             data: session
         });
     } catch (error) {
-        if (error.name === 'CastError') {
-            return res.status(400).json({
-                message: 'Invalid session ID format'
-            });
-        }
-        
         res.status(500).json({
             message: 'Error deleting session',
             error: error.message
