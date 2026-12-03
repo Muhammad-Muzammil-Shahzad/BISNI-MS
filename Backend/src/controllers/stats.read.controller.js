@@ -1,9 +1,20 @@
+/**
+ * stats.read.controller.js - Dashboard Analytics & Statistics Controller
+ * Calculates high-level metrics including total revenue, order count, items sold,
+ * commission by employee category, live stock health, and top selling products.
+ */
+
 const Invoice = require('../models/invoice.model');
 const Stock = require('../models/stock.model');
 const Employee = require('../models/employee.model');
 const Session = require('../models/session.model');
 
-// Dashboard statistics with comprehensive analytics
+/**
+ * Calculates dashboard statistics with optional date and employee filters.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const getStats = async (req, res) => {
     try {
         const { date, startDate, endDate, employeeCategory, employeeName } = req.query;
@@ -13,12 +24,20 @@ const getStats = async (req, res) => {
             const queryDate = new Date(date);
             dateFilter.createdAt = {
                 $gte: new Date(queryDate.setHours(0, 0, 0, 0)),
-                $lt: new Date(queryDate.setHours(23, 59, 59, 999))
+                $lte: new Date(queryDate.setHours(23, 59, 59, 999))
             };
         } else if (startDate && endDate) {
             dateFilter.createdAt = {
-                $gte: new Date(startDate),
-                $lt: new Date(endDate)
+                $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0)),
+                $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+            };
+        } else if (startDate) {
+            dateFilter.createdAt = {
+                $gte: new Date(new Date(startDate).setHours(0, 0, 0, 0))
+            };
+        } else if (endDate) {
+            dateFilter.createdAt = {
+                $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
             };
         }
         
@@ -26,16 +45,16 @@ const getStats = async (req, res) => {
         if (employeeCategory) invoiceFilter.employeeCategory = employeeCategory;
         if (employeeName) invoiceFilter.employeeName = employeeName;
         
-        // Get all invoices based on filter
+        // Retrieve all invoices matching filter
         const invoices = await Invoice.find(invoiceFilter);
         
-        // Calculate totals
+        // Calculate core totals
         const totalOrders = invoices.length;
-        const totalRevenue = invoices.reduce((sum, inv) => sum + inv.grandTotalAmount, 0);
+        const totalRevenue = invoices.reduce((sum, inv) => sum + (inv.grandTotalAmount || 0), 0);
         const totalItemsSold = invoices.reduce((sum, inv) => 
-            sum + inv.products.reduce((pSum, p) => pSum + p.productQuantity, 0), 0);
+            sum + (inv.products || []).reduce((pSum, p) => pSum + (p.productQuantity || 0), 0), 0);
         
-        // Get commission by employee category
+        // Compute commission by employee category
         const employees = await Employee.find();
         const commissionByCategory = {};
         
@@ -54,18 +73,17 @@ const getStats = async (req, res) => {
             );
             
             const employeeSales = employeeInvoices.reduce(
-                (sum, inv) => sum + inv.grandTotalAmount, 0
+                (sum, inv) => sum + (inv.grandTotalAmount || 0), 0
             );
             
             const employeeItemsSold = employeeInvoices.reduce(
-                (sum, inv) => sum + inv.products.reduce((pSum, p) => pSum + p.productQuantity, 0), 0
+                (sum, inv) => sum + (inv.products || []).reduce((pSum, p) => pSum + (p.productQuantity || 0), 0), 0
             );
             
-            // Calculate commission based on employee's commission rates
             let employeeCommission = 0;
             for (let invoice of employeeInvoices) {
-                for (let product of invoice.products) {
-                    const commissionRecord = employee.employeeCommission.find(
+                for (let product of (invoice.products || [])) {
+                    const commissionRecord = (employee.employeeCommission || []).find(
                         comm => comm.productName === product.productName
                     );
                     if (commissionRecord) {
@@ -85,18 +103,26 @@ const getStats = async (req, res) => {
             });
         }
         
-        // Get stock status
-        const outOfStock = await Stock.countDocuments({ productStatus: 'Out of Stock' });
-        const lowStock = await Stock.countDocuments({ productStatus: 'Low Stock' });
-        const inStock = await Stock.countDocuments({ productStatus: 'In Stock' });
+        // Get live stock counts
+        const allStocks = await Stock.find().select('productQuantity productStatus');
+        let outOfStock = 0;
+        let lowStock = 0;
+        let inStock = 0;
+
+        for (const stock of allStocks) {
+            const status = Stock.calculateStatus(stock.productQuantity);
+            if (status === 'Out of Stock') outOfStock++;
+            else if (status === 'Low Stock') lowStock++;
+            else inStock++;
+        }
         
-        // Get active session info
+        // Retrieve active session details
         const activeSession = await Session.findOne({ sessionStatus: 'Active' });
         
-        // Top selling products
+        // Compute top selling products
         const productSales = {};
         invoices.forEach(invoice => {
-            invoice.products.forEach(product => {
+            (invoice.products || []).forEach(product => {
                 if (!productSales[product.productName]) {
                     productSales[product.productName] = {
                         productName: product.productName,
@@ -105,8 +131,8 @@ const getStats = async (req, res) => {
                         totalRevenue: 0
                     };
                 }
-                productSales[product.productName].totalQuantitySold += product.productQuantity;
-                productSales[product.productName].totalRevenue += product.productTotalAmount;
+                productSales[product.productName].totalQuantitySold += product.productQuantity || 0;
+                productSales[product.productName].totalRevenue += product.productTotalAmount || 0;
             });
         });
         
@@ -133,9 +159,11 @@ const getStats = async (req, res) => {
                 topSellingProducts: topProducts,
                 activeSession: activeSession ? {
                     sessionId: activeSession._id,
+                    sessionIdentifier: activeSession.sessionIdentifier,
                     startTime: activeSession.sessionStartDateTime,
                     totalSales: activeSession.totalSales,
-                    totalItemsSold: activeSession.totalItemsSold
+                    totalItemsSold: activeSession.totalItemsSold,
+                    totalCommission: activeSession.totalCommission
                 } : null
             }
         });
