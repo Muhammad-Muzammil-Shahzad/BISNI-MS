@@ -1,6 +1,16 @@
+/**
+ * employee.delete.controller.js - Employee Deletion Controller
+ * Removes an employee record from the database by ID.
+ */
+
 const Employee = require('../models/employee.model');
 
-// Delete specific employee
+/**
+ * Deletes a single employee by MongoDB ID.
+ * 
+ * @param {import('express').Request} req - Express request
+ * @param {import('express').Response} res - Express response
+ */
 const deleteEmployee = async (req, res) => {
     try {
         const { id } = req.params;
