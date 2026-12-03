@@ -1,13 +1,26 @@
+/**
+ * stock.update.controller.js - Stock Update Controller
+ * Modifies an existing stock item, recalculates inventory status based on new quantity,
+ * and records the update diff in StockHistory.
+ */
+
 const Stock = require('../models/stock.model');
 const { logStockHistory } = require('./stockHistory.create.controller');
 
-// Update specific stock details
+/**
+ * Updates a specific stock item by ID.
+ * Automatically recalculates productStatus if productQuantity is updated.
+ * Logs changes to StockHistory.
+ * 
+ * @param {import('express').Request} req - Express request with ID param and updateData body
+ * @param {import('express').Response} res - Express response with updated item
+ */
 const updateStock = async (req, res) => {
     try {
         const { id } = req.params;
-        const updateData = req.body;
+        const updateData = { ...req.body };
         
-        // Get the original stock data BEFORE update
+        // Retrieve original stock record prior to update
         const originalStock = await Stock.findById(id);
         
         if (!originalStock) {
@@ -16,17 +29,22 @@ const updateStock = async (req, res) => {
             });
         }
         
-        // Save original values for history
+        // Save previous snapshot for history diffing
         const previousValues = originalStock.toObject();
         
-        // Perform the update
+        // Synchronize productStatus if productQuantity is provided
+        if (updateData.productQuantity !== undefined) {
+            updateData.productStatus = Stock.calculateStatus(updateData.productQuantity);
+        }
+        
+        // Perform update and return new document
         const stock = await Stock.findByIdAndUpdate(
             id,
             updateData,
             { new: true, runValidators: true }
         );
         
-        // Log history with previous values
+        // Record audit trail
         await logStockHistory('UPDATE', stock.toObject(), previousValues);
         
         res.status(200).json({
